@@ -85,6 +85,29 @@ public class JQAssistantGitRepository {
         }
     }
 
+    /**
+     * Looks up a commit by SHA across the whole store, ignoring repository
+     * boundaries. Unlike
+     * {@link #getCommitDescriptorFromDB(Store, GitRepositoryDescriptor, String)},
+     * this is for
+     * callers that have no repository to anchor on, most notably other
+     * plugins which store {@code :Git:Commit} nodes without a
+     * {@code HAS_COMMIT} edge to a {@code :Git:Repository}.
+     * <p>
+     * The returned commit may belong to any repository, or to none. Callers
+     * that need the commit of a specific repository must use
+     * {@link #getCommitDescriptorFromDB(Store, GitRepositoryDescriptor, String)}
+     * instead.
+     */
+    public static GitCommitDescriptor findCommitBySha(Store store, String sha) {
+        String query = "MATCH (c:Commit) where c.sha = $sha return c";
+        try (Result<CompositeRowObject> result = store.executeQuery(query, Map.of("sha", sha))) {
+            return result.iterator().next().get("c", GitCommitDescriptor.class);
+        } catch (NoSuchElementException e){
+            return null;
+        }
+    }
+
     public static GitAuthorDescriptor getAuthorDescriptorFromDB(Store store, GitRepositoryDescriptor gitRepositoryDescriptor, String identString) {
         String query = "MATCH (repo:Git:Repository)-[:HAS_AUTHOR]->(a:Author) WHERE repo.fileName = $path AND a.identString = $ident RETURN a";
         try (Result<CompositeRowObject> result = store.executeQuery(query, Map.of("path", gitRepositoryDescriptor.getFileName(), "ident", identString))) {

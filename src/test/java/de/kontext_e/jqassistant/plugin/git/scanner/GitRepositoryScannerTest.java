@@ -20,6 +20,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 
+import static de.kontext_e.jqassistant.plugin.git.scanner.repositories.JQAssistantGitRepository.findCommitBySha;
+import static de.kontext_e.jqassistant.plugin.git.scanner.repositories.JQAssistantGitRepository.getCommitDescriptorFromDB;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
 import static org.mockito.Mockito.*;
 
@@ -403,5 +405,47 @@ class GitRepositoryScannerTest extends AbstractPluginIT {
 
         verify(jGitRepository).findCommits("12345..HEAD");
         verify(store).executeQuery("MATCH (repo:Git:Repository)-[:HAS_BRANCH]->(b:Branch)-[:HAS_HEAD]->(n:Commit) WHERE repo.fileName = $path AND b.name = $name RETURN n.sha", Map.of("path", ".git", "name", "branch"));
+    }
+
+    // The repository-anchored lookups of issue #16 part C are correct for the
+    // Git scanner itself, which links every commit it creates to the repository
+    // it is scanning. They are not a replacement for a global lookup: other
+    // producers (notably the GitHub plugin) store :Git:Commit nodes without any
+    // HAS_COMMIT edge, and mirrors store the same SHA under a second repository.
+
+    @Test
+    void testAnchoredCommitLookupIgnoresCommitOfAnotherRepository() {
+        GitCommitDescriptor foreignCommit = store.create(GitCommitDescriptor.class);
+        foreignCommit.setSha("aaaa1111");
+        GitRepositoryDescriptor otherRepository = store.create(GitRepositoryDescriptor.class);
+        otherRepository.setFileName("/repos/other/.git");
+        otherRepository.getCommits().add(foreignCommit);
+
+        assertThat(getCommitDescriptorFromDB(store, gitRepositoryDescriptor, "aaaa1111")).isNull();
+        assertThat(findCommitBySha(store, "aaaa1111")).isNotNull();
+    }
+
+    @Test
+    void testAnchoredCommitLookupIgnoresCommitWithoutRepository() {
+        GitCommitDescriptor orphanCommit = store.create(GitCommitDescriptor.class);
+        orphanCommit.setSha("bbbb2222");
+
+        assertThat(getCommitDescriptorFromDB(store, gitRepositoryDescriptor, "bbbb2222")).isNull();
+        assertThat(findCommitBySha(store, "bbbb2222")).isNotNull();
+    }
+
+    @Test
+    void testAnchoredCommitLookupFindsCommitOfTheScannedRepository() {
+        GitCommitDescriptor ownCommit = store.create(GitCommitDescriptor.class);
+        ownCommit.setSha("cccc3333");
+        gitRepositoryDescriptor.getCommits().add(ownCommit);
+
+        assertThat(getCommitDescriptorFromDB(store, gitRepositoryDescriptor, "cccc3333")).isNotNull();
+        assertThat(findCommitBySha(store, "cccc3333")).isNotNull();
+    }
+
+    @Test
+    void testGlobalCommitLookupReturnsNullForUnknownSha() {
+        assertThat(findCommitBySha(store, "dddd4444")).isNull();
     }
 }
