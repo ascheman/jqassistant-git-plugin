@@ -22,7 +22,7 @@ apply plugin: 'com.vanniktech.maven.publish'
 
 project.ext["jqaversion"] = "2.4.0"
 project.group = 'de.kontext-e.jqassistant.plugin'
-project.version = '2.4.2'
+project.version = '2.4.3-SNAPSHOT'
 
 repositories {
     maven {
@@ -76,16 +76,41 @@ test {
     useJUnitPlatform()
 }
 
+// Additional publishing target: GitHub Packages. Used for SNAPSHOTs that
+// consumers (e.g. the jQAssistant GitHub plugin) need before a Central
+// release. Credentials come from the environment, never from the repository.
+publishing {
+    repositories {
+        maven {
+            name = 'GitHubPackages'
+            url = uri('https://maven.pkg.github.com/ascheman/jqassistant-git-plugin')
+            credentials {
+                username = System.getenv('GITHUB_ACTOR') ?: System.getenv('GITHUB_LOGIN') ?: 'ascheman'
+                password = System.getenv('GITHUB_TOKEN')
+            }
+        }
+    }
+}
+
 mavenPublishing {
 
     publishToMavenCentral(SonatypeHost.CENTRAL_PORTAL)
 
-    signAllPublications()
+    // Sign releases only. Snapshots are not accepted by Maven Central and
+    // GitHub Packages does not require signatures, so demanding a signatory
+    // for every publication makes local/snapshot publishing impossible on a
+    // machine without the release key.
+    if (!project.version.toString().endsWith("SNAPSHOT")) {
+        signAllPublications()
+    }
 
+    // Version comes from project.version instead of a literal: the two had
+    // drifted apart (project.version 2.4.2-SNAPSHOT vs. coordinates 2.4.1),
+    // which silently produced a POM whose version did not match the artifact.
     coordinates(
             "de.kontext-e.jqassistant.plugin",
             "jqassistant.plugin.git",
-            "2.4.1"
+            project.version.toString()
     )
 
     pom {
